@@ -26,7 +26,7 @@
   --card-shadow: 0 1.5rem 3.75rem rgba(0, 0, 0, 0.32);
 
   --font-body: Inter, system-ui, sans-serif;
-  --font-display: "Lora", Georgia, serif;
+  --font-display: "Caveat", cursive;
 
   color: #f5ecd8;
   background:
@@ -119,6 +119,7 @@ button:disabled {
   background: linear-gradient(155deg, var(--cream-100), var(--cream-200));
   box-shadow: var(--card-shadow);
   color: var(--ink);
+  text-align: center;
 }
 
 .panel::before {
@@ -318,7 +319,7 @@ input:focus {
 .login-form {
   display: grid;
   gap: 0.875rem;
-  text-align: left;
+  text-align: center;
 }
 
 .login-form label {
