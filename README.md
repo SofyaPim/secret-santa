@@ -1,16 +1,25 @@
-# React + Vite
+# Тайный Санта
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Небольшое React-приложение для жеребьёвки Тайного Санты. Организатор вводит волшебные имена, приложение распределяет участников так, чтобы никто не получил себя, и создаёт персональные ссылки. Участник открывает свою ссылку, чтобы увидеть одаряемого.
 
-Currently, two official plugins are available:
+## Локальный запуск
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Требуется Node.js и npm.
 
-## React Compiler
+```bash
+npm ci
+npm run dev
+```
+## Технологии
+React и Vite
+Firebase Authentication — анонимный вход
+Cloud Firestore — хранение билетов
+## Приватность
+Персональная ссылка — секретный ключ к результату. Отправляйте её только соответствующему участнику и не публикуйте общий список ссылок.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+#### Приложение работает напрямую с Firestore. Интерфейс не показывает организатору распределение целиком, однако это не защищает данные от человека, который намеренно проверяет базу или инструменты браузера.
 
-## Expanding the ESLint configuration
+Firebase Web-конфигурация является публичной частью клиентского приложения. Доступ к данным регулируется правилами Firestore.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Публикация
+После настройки GitHub Pages приложение будет собираться и публиковаться GitHub Actions при push в main.
