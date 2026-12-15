@@ -1,157 +1,45 @@
-import { useEffect, useState } from "react";
-import {
-  onAuthStateChanged,
-  signInAnonymously,
-  signInWithEmailAndPassword,
-  signOut,
-} from "firebase/auth";
-import { doc, getDoc, writeBatch } from "firebase/firestore";
+import { useFirebaseAuth } from "./hooks/useFirebaseAuth";
+import { useTicket } from "./hooks/useTicket";
+import { useSecretSantaDraw } from "./hooks/useSecretSantaDraw";
+import { useOrganizerLogin } from "./hooks/useOrganizerLogin";
+import { useState } from "react";
+
 import "./App.css";
-import { auth, db } from "./firebase";
 import santaHat from "./assets/santa-hat.png";
 import giftBox from "./assets/gift-box.png";
 
+
+// У личной ссылки есть номер билета и имя дарителя.
+// Номер нужен, чтобы найти результат в Firebase.
+// Имя используется только в приветствии и само по себе ничего не подтверждает.
 const ticketId = new URLSearchParams(window.location.search).get("ticket");
 const giverName = new URLSearchParams(window.location.search).get("name") ?? "";
 
-function randomIndex(max) {
-  const range = 0x100000000;
-  const limit = range - (range % max);
-  const value = new Uint32Array(1);
-
-  do {
-    crypto.getRandomValues(value);
-  } while (value[0] >= limit);
-
-  return value[0] % max;
-}
-
-function createRecipients(participants) {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const shuffled = [...participants];
-
-    for (let index = shuffled.length - 1; index > 0; index -= 1) {
-      const otherIndex = randomIndex(index + 1);
-      [shuffled[index], shuffled[otherIndex]] = [
-        shuffled[otherIndex],
-        shuffled[index],
-      ];
-    }
-
-    if (
-      shuffled.every((recipient, index) => recipient !== participants[index])
-    ) {
-      return shuffled;
-    }
-  }
-
-  return null;
-}
-
-function makeTicketUrl(id, name) {
-  const url = new URL(window.location.href);
-  url.search = "";
-  url.hash = "";
-  url.searchParams.set("ticket", id);
-  url.searchParams.set("name", name);
-  return url.toString();
-}
-
 function App() {
+  // Состояние экранов, авторизации, формы жеребьёвки и сообщений пользователю.
   const [names, setNames] = useState(["", ""]);
-  const [authReady, setAuthReady] = useState(false);
-  const [authError, setAuthError] = useState("");
-  const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [links, setLinks] = useState([]);
-  const [copyMessage, setCopyMessage] = useState("");
-  const [recipient, setRecipient] = useState("");
-  const [ticketMessage, setTicketMessage] = useState("Загружаем результат...");
-  const [organizerAuthenticated, setOrganizerAuthenticated] = useState(false);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [signingIn, setSigningIn] = useState(false);
+  const { authReady, authError, setAuthError, organizerAuthenticated } =
+    useFirebaseAuth(Boolean(ticketId));
+  const {
+    email,
+    setEmail,
+    password,
+    setPassword,
+    showPassword,
+    setShowPassword,
+    signingIn,
+    loginOrganizer,
+  } = useOrganizerLogin(setAuthError);
 
-  useEffect(() => {
-    let active = true;
-
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      if (!active) return;
-
-      if (ticketId) {
-        if (user) {
-          setAuthReady(true);
-          setAuthError("");
-          return;
-        }
-
-        setAuthReady(false);
-        signInAnonymously(auth).catch((signInError) => {
-          console.error("Firebase anonymous sign-in failed:", signInError);
-          if (active) setAuthError("Не удалось подключиться к Firebase.");
-        });
-        return;
-      }
-
-      if (user?.isAnonymous) {
-        setAuthReady(false);
-        setOrganizerAuthenticated(false);
-        signOut(auth).catch((signOutError) => {
-          console.error("Anonymous sign-out failed:", signOutError);
-          if (active) setAuthError("Не удалось подготовить вход организатора.");
-        });
-        return;
-      }
-
-      setAuthReady(true);
-      setOrganizerAuthenticated(Boolean(user));
-      if (user) setAuthError("");
+  const { recipient, ticketMessage } = useTicket(ticketId, authReady);
+  const { error, saving, links, copyMessage, submitGame, copyLink } =
+    useSecretSantaDraw({
+      names,
+      authReady,
+      organizerAuthenticated,
     });
 
-    return () => {
-      active = false;
-      unsubscribe();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!ticketId || !authReady) return;
-
-    let active = true;
-
-    getDoc(doc(db, "tickets", ticketId))
-      .then((snapshot) => {
-        if (!active) return;
-
-        if (!snapshot.exists()) {
-          setTicketMessage("Билет не найден. Проверьте ссылку.");
-          return;
-        }
-
-        const value = snapshot.data().recipient;
-
-        if (typeof value !== "string" || value.length === 0) {
-          setTicketMessage("В билете нет корректного результата.");
-          return;
-        }
-
-        setRecipient(value);
-      })
-      .catch((readError) => {
-        console.error("Failed to read Secret Santa ticket:", readError);
-        if (active) {
-          setTicketMessage(
-            "Не удалось загрузить результат. Проверьте подключение.",
-          );
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [authReady]);
-
+  // Обработчики редактирования списка участников организатором.
   function updateName(index, value) {
     setNames((current) =>
       current.map((name, nameIndex) => (nameIndex === index ? value : name)),
@@ -168,100 +56,6 @@ function App() {
     );
   }
 
-  async function submitGame(event) {
-    event.preventDefault();
-    setError("");
-
-    const participants = names.map((name) => name.trim()).filter(Boolean);
-
-    if (
-      !authReady ||
-      !organizerAuthenticated ||
-      auth.currentUser?.isAnonymous
-    ) {
-      setError("Сначала войдите как организатор.");
-      return;
-    }
-
-    if (participants.length < 2) {
-      setError("Нужно добавить минимум двух участников.");
-      return;
-    }
-
-    if (participants.length > 500) {
-      setError("За одну жеребьёвку можно добавить не более 500 участников.");
-      return;
-    }
-
-    if (participants.some((name) => name.length > 80)) {
-      setError("Волшебное имя должно быть не длиннее 80 символов.");
-      return;
-    }
-
-    const uniqueNames = new Set(participants.map((name) => name.toLowerCase()));
-
-    if (uniqueNames.size !== participants.length) {
-      setError("Каждое волшебное имя должно быть уникальным.");
-      return;
-    }
-
-    const recipients = createRecipients(participants);
-
-    if (!recipients) {
-      setError("Не удалось создать распределение. Попробуйте ещё раз.");
-      return;
-    }
-
-    setSaving(true);
-
-    try {
-      const batch = writeBatch(db);
-      const newLinks = participants.map((name, index) => {
-        const id = crypto.randomUUID();
-        batch.set(doc(db, "tickets", id), {
-          recipient: recipients[index],
-        });
-
-        return { name, url: makeTicketUrl(id, name) };
-      });
-
-      await batch.commit();
-      setLinks(newLinks);
-    } catch (saveError) {
-      console.error("Failed to save Secret Santa draw:", saveError);
-      setError("Не удалось сохранить жеребьёвку. Проверьте правила Firestore.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function copyLink(url) {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopyMessage("Ссылка скопирована.");
-    } catch (copyError) {
-      console.error("Failed to copy ticket link:", copyError);
-      setCopyMessage(
-        "Не удалось скопировать. Выделите ссылку и нажмите Ctrl+C.",
-      );
-    }
-  }
-  async function loginOrganizer(event) {
-    event.preventDefault();
-    setAuthError("");
-    setSigningIn(true);
-
-    try {
-      await signInWithEmailAndPassword(auth, email.trim(), password);
-      setPassword("");
-      setShowPassword(false);
-    } catch (loginError) {
-      console.error("Organizer sign-in failed:", loginError);
-      setAuthError("Не удалось войти. Проверьте email и пароль.");
-    } finally {
-      setSigningIn(false);
-    }
-  }
   if (ticketId) {
     return (
       <main className="app">
@@ -314,6 +108,8 @@ function App() {
       </main>
     );
   }
+
+  // Эта проверка управляет интерфейсом; право записи окончательно проверяют Rules Firestore.
   if (!organizerAuthenticated) {
     return (
       <main className="app">
@@ -360,24 +156,24 @@ function App() {
               />
             </label>
             <div>
-  <label htmlFor="organizer-password">Пароль</label>
-  <input
-    id="organizer-password"
-    type={showPassword ? 'text' : 'password'}
-    autoComplete="current-password"
-    value={password}
-    onChange={(event) => setPassword(event.target.value)}
-    required
-  />
-  <label className="password-visibility">
-    <input
-      type="checkbox"
-      checked={showPassword}
-      onChange={(event) => setShowPassword(event.target.checked)}
-    />
-    <span>Показать пароль</span>
-  </label>
-</div>
+              <label htmlFor="organizer-password">Пароль</label>
+              <input
+                id="organizer-password"
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+              />
+              <label className="password-visibility">
+                <input
+                  type="checkbox"
+                  checked={showPassword}
+                  onChange={(event) => setShowPassword(event.target.checked)}
+                />
+                <span>Показать пароль</span>
+              </label>
+            </div>
             <button
               className="primary-button"
               type="submit"
@@ -496,17 +292,17 @@ function App() {
                 >
                   Копировать ссылку
                 </button>
+                {copyMessage?.url === url && (
+                  <p
+                    className="firebase-status"
+                    role="status"
+                  >
+                    {copyMessage.text}
+                  </p>
+                )}
               </div>
             ))}
 
-            {copyMessage && (
-              <p
-                className="firebase-status"
-                role="status"
-              >
-                {copyMessage}
-              </p>
-            )}
             <p className="subtitle">
               Не обновляйте эту страницу, пока не отправите все ссылки.
             </p>
